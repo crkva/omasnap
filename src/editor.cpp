@@ -402,6 +402,19 @@ void translateAnnotation(Annotation &annotation, const QPointF &delta) {
   }
 }
 
+bool replacesFoldedPatch(const Operation &last, const Operation &step) {
+  if (last.type != Operation::Type::Patch || step.type != Operation::Type::Patch ||
+      last.annotations.size() != 1 || step.annotations.size() != 1)
+    return false;
+  const Annotation &before = last.annotations.first();
+  const Annotation &after = step.annotations.first();
+  // Each patch replaces and raises one layer. Consecutive moves of that
+  // layer have the same effect as the last one. Keep redaction patches:
+  // moving a mask away and back can invalidate its original mosaic.
+  return before.id != 0 && before.id == after.id && before.kind == after.kind &&
+         before.kind != Annotation::Kind::Redaction;
+}
+
 QSize foldedSourceSize(QSize size, const QVector<CutOp> &cuts) {
   for (const CutOp &cut : cuts) {
     int &extent = cut.orientation == Qt::Horizontal ? size.rheight() : size.rwidth();
@@ -3125,7 +3138,11 @@ void CaptureEditor::commitOp(Operation op) {
               return layer.kind == Annotation::Kind::Redaction &&
                      layer.redactionStyle == RedactionStyle::Pixelate;
             })))) {
-        base.replay.push_back(step);
+        if (!base.replay.isEmpty() &&
+            replacesFoldedPatch(base.replay.constLast(), step))
+          base.replay.last() = step;
+        else
+          base.replay.push_back(step);
       } else {
         applyOperation(base, step, sourceSize, logicalSize);
       }

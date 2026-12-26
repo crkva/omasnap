@@ -17,6 +17,8 @@
 #include <QPainter>
 #include <QTest>
 
+#include <algorithm>
+
 namespace {
 
 CaptureData fixtureCapture(const QImage &source) {
@@ -188,6 +190,60 @@ bool checkAnnotatedCut(QApplication &application, const QString &outputRoot,
                   error);
 }
 
+// Moving a box after cutting through a mosaic should retain its last
+// folded position and all 100 undo steps, without a growing replay prefix.
+bool checkFoldedMoves(const CaptureData &capture, OperationLog log, QString &error) {
+  Annotation box;
+  box.id = 2;
+  box.kind = Annotation::Kind::Rectangle;
+  box.start = {8, 82};
+  box.end = {20, 96};
+  box.color = Qt::green;
+  Operation move;
+  move.annotations = {box};
+  log.ops.push_back(move);
+  move.type = Operation::Type::Patch;
+  for (int i = 1; i <= 199; ++i) {
+    move.annotations.first().start.setX(8 + i % 23);
+    move.annotations.first().end.setX(20 + i % 23);
+    log.ops.push_back(move);
+  }
+  log.index = log.ops.size();
+  CaptureEditor editor(capture, CaptureEditor::CaptureMode::File,
+                       QuickOutputMode::None, log);
+  const QImage before = editor.renderCurrentOutput();
+  editor.applyCutForTest({Qt::Horizontal, 128, 150, 64, 75});
+  if (!editor.waitForSnapshot() ||
+      !loadOperationLog(editor.workingLogPath(), log, error))
+    return false;
+  if (!log.base || log.ops.size() != 100 || log.index != 100 ||
+      std::ranges::count_if(log.base->replay, [](const Operation &op) {
+        return op.type == Operation::Type::Patch &&
+               op.annotations.size() == 1 && op.annotations.first().id == 2;
+      }) != 1) {
+    error = QStringLiteral("Repeated box moves accumulated outside undo history");
+    return false;
+  }
+  CaptureEditor reopened(capture, CaptureEditor::CaptureMode::File,
+                         QuickOutputMode::None, log);
+  reopened.setSuppressSnapshots(true);
+  QTest::keyClick(&reopened, Qt::Key_Z, Qt::ControlModifier);
+  if (!checkCut(reopened, before, QStringLiteral("undo after folded moves"), error))
+    return false;
+  for (int i = 1; i < 100; ++i)
+    QTest::keyClick(&reopened, Qt::Key_Z, Qt::ControlModifier);
+  if (reopened.operationIndex() != 0 ||
+      reopened.annotationCountForTest() != 2 ||
+      reopened.currentAnnotationsForTest().last().start.x() != 8 + 100 % 23) {
+    error = QStringLiteral("Undo lost the last folded box position");
+    return false;
+  }
+  for (int i = 0; i < 100; ++i)
+    QTest::keyClick(&reopened, Qt::Key_Y, Qt::ControlModifier);
+  return checkCut(reopened, editor.renderCurrentOutput(),
+                  QStringLiteral("redo after folded moves"), error);
+}
+
 bool checkPixelatedCut(QApplication &application, QString &error) {
   // All the contrast under the mask is in the rows we remove. Resampling
   // the shorter image would turn the existing mosaic into a solid block.
@@ -275,6 +331,9 @@ bool checkPixelatedCut(QApplication &application, QString &error) {
                          QuickOutputMode::None, log);
   if (!checkCut(restored, smaller, QStringLiteral("reopened pixelated cuts"),
                 error))
+    return false;
+
+  if (!checkFoldedMoves(capture, log, error))
     return false;
 
   // Age both cuts out of the undo window. Reopening must reconstruct the
