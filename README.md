@@ -80,9 +80,9 @@ preview keeps it on screen.
   a private `/tmp/omasnap-<UID>/`): the original source image plus a sidecar JSON
   operation log. Undo still works after a crash or `--file` reopen. Saving and
   copying write a normal flattened PNG to the clipboard or `~/Pictures/Screenshots`.
-- Verified multi-format clipboard output (`image/png` and lazily encoded `image/bmp`
-  for RDP/DIB consumers via `ext-data-control-v1`, verified with `wl-paste`), plus
-  timestamped files under `~/Pictures/Screenshots` by default.
+- Copy PNG and BMP for apps such as Remmina on compositors with
+  `ext-data-control-v1`. The `wl-copy` fallback offers PNG only.
+  Captures save to `~/Pictures/Screenshots` by default.
 - Open an image already on the clipboard directly in the annotation editor.
 - An opt-in recents shelf: press `Space` in the select overlay to stack small cards
   of the last five captures along the right edge; hover to fan them out, click one
@@ -625,6 +625,26 @@ endpoint-only line selection, annotation-driven canvas growth and clipping polic
 external crop handles,
 and the native-pixel
 measurement readout on a scaled monitor.
+
+### Verify clipboard formats on Hyprland
+
+A successful local paste can use the PNG fallback. To check the formats
+available to an RDP client, use a monitor showing only test content.
+These commands replace the clipboard and write two test files.
+
+```bash
+mkdir -p build/smoke-output
+build/omasnap --capture-fullscreen --copy
+wl-paste --list-types
+wl-paste --no-newline --type image/bmp > build/smoke-output/clipboard.bmp
+wl-paste --no-newline --type image/png > build/smoke-output/clipboard.png
+```
+
+Check that both types appear and both files open with the same dimensions.
+Repeat with `--copy --save` to exercise the file-backed copy path. This also
+saves a screenshot in the configured output directory. To check
+the remote transfer, paste into an image editor in the Windows session
+through Remmina with clipboard sharing enabled.
 
 For live launch profiling, the binary has an opt-in millisecond trace from `main()`
 through the first completed overlay paint:
