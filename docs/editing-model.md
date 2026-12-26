@@ -15,8 +15,10 @@ that the log merely mirrors — the log **is** the model.
 The last 100 operations are undoable. Earlier edits fold into the base.
 When a cut clips a pixelated mask, the base retains the cut and subsequent
 layer and geometry edits needed to reconstruct its tiles from the original
-source. These steps stay outside the undo window. Once no clipped grid
-remains in that prefix, it can fold back into ordinary layer state.
+source. These steps stay outside the undo window. Consecutive patches to
+one non-redaction layer in this prefix keep only its last state. Patches
+to a mask stay separate because moving a mask can invalidate its mosaic.
+Once no clipped grid remains, the prefix folds back into ordinary layer state.
 
 The crash recovery snapshot (`snapshotWatcher_`) can save just the source image plus
 the JSON-serialized log and reconstruct everything on reopen (see
